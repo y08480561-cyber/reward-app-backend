@@ -314,57 +314,16 @@ class BackendRepository(
 
                     Result.Success(user)
                 } else {
-                    val userId = "local_usr_" + cleanPhone
-                    val user = User(
-                        id = userId,
-                        firstName = firstName.trim().ifBlank { "کاربر" },
-                        lastName = lastName.trim().ifBlank { "مسابقه" },
-                        phoneNumber = cleanPhone,
-                        totalScore = 0,
-                        token = "local_token_" + System.currentTimeMillis(),
-                        registeredAt = System.currentTimeMillis()
-                    )
-                    userDao.saveUser(
-                        UserEntity(
-                            id = user.id,
-                            firstName = user.firstName,
-                            lastName = user.lastName,
-                            phoneNumber = user.phoneNumber,
-                            totalScore = user.totalScore,
-                            token = user.token,
-                            registeredAt = user.registeredAt
-                        )
-                    )
-                    prefs.saveUserSession(user.id, user.firstName, user.lastName, user.phoneNumber, user.token, user.totalScore)
-                    ensureActiveCycle(user.id)
-                    Result.Success(user)
+                    val errJson = try { JSONObject(body) } catch (_: Exception) { null }
+                    val msg = errJson?.optString("error")?.ifBlank { null }
+                        ?: errJson?.optString("message")?.ifBlank { null }
+                        ?: "خطا در ورود یا ثبت‌نام (کد ${response.code})"
+                    Result.Error(msg, response.code)
                 }
             }
         } catch (e: Exception) {
-            val userId = "local_usr_" + cleanPhone
-            val user = User(
-                id = userId,
-                firstName = firstName.trim().ifBlank { "کاربر" },
-                lastName = lastName.trim().ifBlank { "مسابقه" },
-                phoneNumber = cleanPhone,
-                totalScore = 0,
-                token = "local_token_" + System.currentTimeMillis(),
-                registeredAt = System.currentTimeMillis()
-            )
-            userDao.saveUser(
-                UserEntity(
-                    id = user.id,
-                    firstName = user.firstName,
-                    lastName = user.lastName,
-                    phoneNumber = user.phoneNumber,
-                    totalScore = user.totalScore,
-                    token = user.token,
-                    registeredAt = user.registeredAt
-                )
-            )
-            prefs.saveUserSession(user.id, user.firstName, user.lastName, user.phoneNumber, user.token, user.totalScore)
-            ensureActiveCycle(user.id)
-            Result.Success(user)
+            val classified = classifyNetworkException(e)
+            Result.Error("${classified.category.titlePersian} - ${classified.userFacingMessage} (${classified.recommendedAction})")
         }
     }
 
@@ -666,23 +625,6 @@ class BackendRepository(
             return@withContext Result.Error("دوره ۲۴ ساعته منقضی شده است. جدول در حال به‌روزرسانی است.")
         }
 
-        // If Supabase is configured, call atomic stored procedure on server
-        if (supabaseClient.isConfigured) {
-            when (val remoteResult = supabaseClient.awardAdPoint(squareNumber, rewardNonce)) {
-                is Result.Success -> {
-                    val newScore = remoteResult.data.optInt("new_total_score", prefs.totalScore + 1)
-                    val now = System.currentTimeMillis()
-                    squareDao.setSquareStatus(squareNumber, SquareStatus.COMPLETED.name, now)
-                    userDao.updateScore(userId, newScore)
-                    prefs.totalScore = newScore
-                    return@withContext Result.Success(newScore)
-                }
-                is Result.Error -> {
-                    return@withContext Result.Error(remoteResult.message)
-                }
-            }
-        }
-
         val square = squareDao.getSquareByNumber(squareNumber)
         if (square != null && square.status == SquareStatus.COMPLETED.name && square.cycleId == activeCycle.cycleId) {
             return@withContext Result.Error("شما قبلاً در این دوره امتیاز این مربع را دریافت کرده‌اید.")
@@ -691,23 +633,6 @@ class BackendRepository(
         // Anti-fraud: Verify minimum watch time requirement (rewarded video standard)
         if (adDurationSeconds < 5) {
             return@withContext Result.Error("تبلیغ به طور کامل مشاهده نشد.")
-        }
-
-        // If Supabase is configured, call atomic stored procedure on server
-        if (supabaseClient.isConfigured) {
-            when (val remoteResult = supabaseClient.awardAdPoint(squareNumber, rewardNonce)) {
-                is Result.Success -> {
-                    val newScore = remoteResult.data.optInt("new_total_score", prefs.totalScore + 1)
-                    val now = System.currentTimeMillis()
-                    squareDao.setSquareStatus(squareNumber, SquareStatus.COMPLETED.name, now)
-                    userDao.updateScore(userId, newScore)
-                    prefs.totalScore = newScore
-                    return@withContext Result.Success(newScore)
-                }
-                is Result.Error -> {
-                    return@withContext Result.Error(remoteResult.message)
-                }
-            }
         }
 
         // Send point registration to Backend API with authenticated headers and safe retry
@@ -1652,7 +1577,10 @@ class BackendRepository(
                                 categoryName = obj.optString("category_name", null),
                                 costPoints = obj.optInt("cost_points", 0),
                                 stockQuantity = obj.optInt("stock_quantity", 0),
-                                imageUrl = obj.optString("image_url", ""),
+                                imageUrl = ApiConfig.resolveBackendAssetUrl(
+                                    obj.optString("image_url", ""),
+                                    baseApiUrl.substringBeforeLast("/api")
+                                ),
                                 isFeatured = obj.optBoolean("is_featured", false),
                                 isActive = obj.optBoolean("is_active", true),
                                 sortOrder = obj.optInt("sort_order", 0)

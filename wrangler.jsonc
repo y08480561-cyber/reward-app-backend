@@ -6,12 +6,10 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "routes": [
-    {
-      "pattern": "api.kalametgame.ir",
-      "custom_domain": true
-    }
-  ],
+  "workers_dev": true,
+  // دامنه اصلی (api.kalametgame.ir) عمداً در بخش پیش‌فرض قرار نگرفته تا Deploy آزمایشی هرگز دامنه اصلی یا DNS را تغییر ندهد.
+  // برای محیط آزمایشی روی دامنه اختصاصی می‌توانید پس از تنظیم DNS از الگوی زیر استفاده کنید:
+  // "routes": [{ "pattern": "api-test.kalametgame.ir", "custom_domain": true }],
   "d1_databases": [
     {
       "binding": "DB",
@@ -41,6 +39,73 @@
   // ],
   "vars": {
     "NODE_ENV": "production",
-    "ENVIRONMENT": "production"
+    "ENVIRONMENT": "test"
+  },
+  "env": {
+    "test": {
+      "name": "reward-app-backend",
+      "workers_dev": true,
+      "routes": [
+        {
+          "pattern": "api-test.kalametgame.ir",
+          "custom_domain": true
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "reward-app-db",
+          "database_id": "a5662c6f-c952-4200-8403-a55640b02498",
+          "migrations_dir": "cloudflare-worker/migrations"
+        }
+      ],
+      "assets": {
+        "directory": "server/public",
+        "binding": "ASSETS",
+        "run_worker_first": [
+          "/api/*",
+          "/health",
+          "/uploads/*",
+          "/admin",
+          "/admin/*"
+        ]
+      },
+      "vars": {
+        "NODE_ENV": "test",
+        "ENVIRONMENT": "test"
+      }
+    },
+    "production": {
+      "name": "reward-app-backend",
+      "routes": [
+        {
+          "pattern": "api.kalametgame.ir",
+          "custom_domain": true
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "reward-app-db",
+          "database_id": "a5662c6f-c952-4200-8403-a55640b02498",
+          "migrations_dir": "cloudflare-worker/migrations"
+        }
+      ],
+      "assets": {
+        "directory": "server/public",
+        "binding": "ASSETS",
+        "run_worker_first": [
+          "/api/*",
+          "/health",
+          "/uploads/*",
+          "/admin",
+          "/admin/*"
+        ]
+      },
+      "vars": {
+        "NODE_ENV": "production",
+        "ENVIRONMENT": "production"
+      }
+    }
   }
 }
